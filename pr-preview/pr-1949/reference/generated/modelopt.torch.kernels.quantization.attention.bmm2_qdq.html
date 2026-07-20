@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>p_qdq &mdash; Model Optimizer 0.0.1.dev1+gd53574dfb</title>
+  <title>bmm2_qdq &mdash; Model Optimizer 0.0.1.dev1+gc2bdf2a37</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
@@ -150,9 +150,9 @@
           <li class="breadcrumb-item"><a href="modelopt.torch.kernels.html">kernels</a></li>
           <li class="breadcrumb-item"><a href="modelopt.torch.kernels.quantization.html">quantization</a></li>
           <li class="breadcrumb-item"><a href="modelopt.torch.kernels.quantization.attention.html">attention</a></li>
-      <li class="breadcrumb-item active">p_qdq</li>
+      <li class="breadcrumb-item active">bmm2_qdq</li>
       <li class="wy-breadcrumbs-aside">
-            <a href="../../_sources/reference/generated/modelopt.torch.kernels.quantization.attention.p_qdq.rst.txt" rel="nofollow"> View page source</a>
+            <a href="../../_sources/reference/generated/modelopt.torch.kernels.quantization.attention.bmm2_qdq.rst.txt" rel="nofollow"> View page source</a>
       </li>
   </ul>
   <hr/>
@@ -160,23 +160,48 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section id="p-qdq">
-<h1>p_qdq<a class="headerlink" href="#p-qdq" title="Link to this heading"></a></h1>
-<p id="module-modelopt.torch.kernels.quantization.attention.p_qdq">Softmax-P quant-dequant helpers for the unified flash attention kernel.</p>
-<p>These <code class="docutils literal notranslate"><span class="pre">&#64;triton.jit</span></code> helpers fake-quantize the softmax probabilities <code class="docutils literal notranslate"><span class="pre">P</span></code>
-before the <code class="docutils literal notranslate"><span class="pre">P</span> <span class="pre">&#64;</span> <span class="pre">V</span></code> matmul (BMM2) — the in-kernel counterpart of the
-<code class="docutils literal notranslate"><span class="pre">p_bmm_quantizer</span></code> config. They are called conditionally from the baseline
-flash-attention kernel in <code class="docutils literal notranslate"><span class="pre">common/attention/triton_fa.py</span></code> under the
-<code class="docutils literal notranslate"><span class="pre">P_QDQ</span></code> constexpr guard, following the same composition pattern as
-the sparsity helpers in <code class="docutils literal notranslate"><span class="pre">sparsity/attention/skip_softmax_helpers.py</span></code>.</p>
-<p>Only NVFP4 needs a P-specific helper (tiling policy and block amaxes); the
-per-tensor FP8 mode uses <code class="docutils literal notranslate"><span class="pre">quantization/common/fp8_quant.fp8_scalar_qdq</span></code>
-directly. What is P-specific here: the kernel’s online-softmax <code class="docutils literal notranslate"><span class="pre">p</span></code> is
-unnormalized and bounded (<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">p</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code>, since the max-subtraction caps
-every entry at <code class="docutils literal notranslate"><span class="pre">exp2(0)</span> <span class="pre">=</span> <span class="pre">1</span></code>), so 1 is the theoretical upper bound of its
-amax; block amaxes need no <code class="docutils literal notranslate"><span class="pre">abs</span></code>; and the NVFP4 scale blocks of 16 run
-along the key dimension — the contraction axis of <code class="docutils literal notranslate"><span class="pre">P</span> <span class="pre">&#64;</span> <span class="pre">V</span></code>. The caller
-(<code class="docutils literal notranslate"><span class="pre">attention()</span></code>) converts the amax to the <code class="docutils literal notranslate"><span class="pre">global_scale</span></code> below.</p>
+  <section id="bmm2-qdq">
+<h1>bmm2_qdq<a class="headerlink" href="#bmm2-qdq" title="Link to this heading"></a></h1>
+<p id="module-modelopt.torch.kernels.quantization.attention.bmm2_qdq">NVFP4 operand helpers for the attention <code class="docutils literal notranslate"><span class="pre">P</span> <span class="pre">&#64;</span> <span class="pre">V</span></code> matmul (BMM2).</p>
+<p>P and V share the low-level <code class="docutils literal notranslate"><span class="pre">nvfp4_scalar_qdq</span></code> primitive, but retain thin
+operand-specific wrappers because their layouts and amax reductions differ.
+P is nonnegative with layout <code class="docutils literal notranslate"><span class="pre">[M,</span> <span class="pre">K]</span></code>; V is signed with layout <code class="docutils literal notranslate"><span class="pre">[K,</span> <span class="pre">N]</span></code>.
+Both use block-16 scaling along the BMM2 contraction axis.</p>
+<p class="rubric">Functions</p>
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.torch.kernels.quantization.attention.bmm2_qdq.fake_quant_v_onwrite" title="modelopt.torch.kernels.quantization.attention.bmm2_qdq.fake_quant_v_onwrite"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fake_quant_v_onwrite</span></code></a></p></td>
+<td><p>NVFP4-finalize complete block-16 groups in <code class="docutils literal notranslate"><span class="pre">[v_lo,</span> <span class="pre">v_hi)</span></code> in place.</p></td>
+</tr>
+</tbody>
+</table>
+<dl class="py function">
+<dt class="sig sig-object py" id="modelopt.torch.kernels.quantization.attention.bmm2_qdq.fake_quant_v_onwrite">
+<span class="sig-name descname"><span class="pre">fake_quant_v_onwrite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">v_cache</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">block_table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">v_lo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">v_hi</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_new_tokens</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">16</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">v_qdq_scale</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#modelopt.torch.kernels.quantization.attention.bmm2_qdq.fake_quant_v_onwrite" title="Link to this definition"></a></dt>
+<dd><p>NVFP4-finalize complete block-16 groups in <code class="docutils literal notranslate"><span class="pre">[v_lo,</span> <span class="pre">v_hi)</span></code> in place.</p>
+<p><code class="docutils literal notranslate"><span class="pre">max_new_tokens</span></code> is host metadata used to size the masked launch grid.
+The grid covers every group that the largest query chunk can complete
+without reading device metadata. <code class="docutils literal notranslate"><span class="pre">v_lo</span></code> and <code class="docutils literal notranslate"><span class="pre">v_hi</span></code> must describe
+aligned, completed block-16 boundaries; their device values are not
+host-validated.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>v_cache</strong> (<em>Tensor</em>)</p></li>
+<li><p><strong>block_table</strong> (<em>Tensor</em>)</p></li>
+<li><p><strong>v_lo</strong> (<em>Tensor</em>)</p></li>
+<li><p><strong>v_hi</strong> (<em>Tensor</em>)</p></li>
+<li><p><strong>max_new_tokens</strong> (<em>int</em>)</p></li>
+<li><p><strong>page_size</strong> (<em>int</em>)</p></li>
+<li><p><strong>v_qdq_scale</strong> (<em>float</em>)</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><em>None</em></p>
+</dd>
+</dl>
+</dd></dl>
+
 </section>
 
 

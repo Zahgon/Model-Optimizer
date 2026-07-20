@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ort_utils &mdash; Model Optimizer 0.0.1.dev1+gd53574dfb</title>
+  <title>ort_utils &mdash; Model Optimizer 0.0.1.dev1+gc2bdf2a37</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
@@ -177,17 +177,20 @@
 <tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.create_inference_session" title="modelopt.onnx.quantization.ort_utils.create_inference_session"><code class="xref py py-obj docutils literal notranslate"><span class="pre">create_inference_session</span></code></a></p></td>
 <td><p>Create an ORT InferenceSession.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.get_quantizable_op_types" title="modelopt.onnx.quantization.ort_utils.get_quantizable_op_types"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_quantizable_op_types</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.create_input_shapes_profile" title="modelopt.onnx.quantization.ort_utils.create_input_shapes_profile"><code class="xref py py-obj docutils literal notranslate"><span class="pre">create_input_shapes_profile</span></code></a></p></td>
+<td><p>Create per-EP input shape profiles from a Hugging Face config.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.get_quantizable_op_types" title="modelopt.onnx.quantization.ort_utils.get_quantizable_op_types"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_quantizable_op_types</span></code></a></p></td>
 <td><p>Returns a set of quantizable op types.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.update_trt_ep_support" title="modelopt.onnx.quantization.ort_utils.update_trt_ep_support"><code class="xref py py-obj docutils literal notranslate"><span class="pre">update_trt_ep_support</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.quantization.ort_utils.update_trt_ep_support" title="modelopt.onnx.quantization.ort_utils.update_trt_ep_support"><code class="xref py py-obj docutils literal notranslate"><span class="pre">update_trt_ep_support</span></code></a></p></td>
 <td><p>Checks whether TRT should be enabled or disabled and updates the list of calibration EPs accordingly.</p></td>
 </tr>
 </tbody>
 </table>
 <dl class="py function">
 <dt class="sig sig-object py" id="modelopt.onnx.quantization.ort_utils.configure_ort">
-<span class="sig-name descname"><span class="pre">configure_ort</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_types</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_types_to_quantize</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trt_extra_plugin_lib_paths</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibration_eps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibrate_per_node</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">custom_ops_to_quantize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">[]</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_types_needing_output_quant</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#modelopt.onnx.quantization.ort_utils.configure_ort" title="Link to this definition"></a></dt>
+<span class="sig-name descname"><span class="pre">configure_ort</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_types</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_types_to_quantize</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trt_extra_plugin_lib_paths</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibration_eps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibrate_per_node</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">custom_ops_to_quantize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">[]</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_types_needing_output_quant</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">input_shapes_profile</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#modelopt.onnx.quantization.ort_utils.configure_ort" title="Link to this definition"></a></dt>
 <dd><p>Configure and patches ORT to support ModelOpt ONNX quantization.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -199,6 +202,7 @@
 <li><p><strong>calibrate_per_node</strong> (<em>bool</em>)</p></li>
 <li><p><strong>custom_ops_to_quantize</strong> (<em>list</em><em>[</em><em>str</em><em>]</em>)</p></li>
 <li><p><strong>op_types_needing_output_quant</strong> (<em>list</em><em>[</em><em>str</em><em>] </em><em>| </em><em>None</em>)</p></li>
+<li><p><strong>input_shapes_profile</strong> (<em>Sequence</em><em>[</em><em>dict</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em><em>] </em><em>| </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -215,6 +219,28 @@
 <li><p><strong>calibration_eps</strong> (<em>list</em><em>[</em><em>str</em><em>]</em>)</p></li>
 <li><p><strong>input_shapes_profile</strong> (<em>Sequence</em><em>[</em><em>dict</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em><em>] </em><em>| </em><em>None</em>)</p></li>
 </ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="modelopt.onnx.quantization.ort_utils.create_input_shapes_profile">
+<span class="sig-name descname"><span class="pre">create_input_shapes_profile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibration_eps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trust_remote_code</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#modelopt.onnx.quantization.ort_utils.create_input_shapes_profile" title="Link to this definition"></a></dt>
+<dd><p>Create per-EP input shape profiles from a Hugging Face config.</p>
+<p><code class="docutils literal notranslate"><span class="pre">model_id</span></code> can be a Hugging Face model ID, local config directory, or local
+<code class="docutils literal notranslate"><span class="pre">config.json</span></code> path.
+The returned list matches <code class="docutils literal notranslate"><span class="pre">calibration_eps</span></code> order. EPs that do not use input shape
+profiles receive an empty dictionary.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>model_id</strong> (<em>str</em>)</p></li>
+<li><p><strong>calibration_eps</strong> (<em>list</em><em>[</em><em>str</em><em>]</em>)</p></li>
+<li><p><strong>trust_remote_code</strong> (<em>bool</em>)</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><em>list</em>[<em>dict</em>[<em>str</em>, <em>str</em>]]</p>
 </dd>
 </dl>
 </dd></dl>

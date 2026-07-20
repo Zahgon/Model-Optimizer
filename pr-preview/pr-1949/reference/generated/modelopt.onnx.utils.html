@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>utils &mdash; Model Optimizer 0.0.1.dev1+gd53574dfb</title>
+  <title>utils &mdash; Model Optimizer 0.0.1.dev1+gc2bdf2a37</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
@@ -159,6 +159,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.remove_weights_data"><code class="docutils literal notranslate"><span class="pre">remove_weights_data()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.save_onnx"><code class="docutils literal notranslate"><span class="pre">save_onnx()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.save_onnx_bytes_to_dir"><code class="docutils literal notranslate"><span class="pre">save_onnx_bytes_to_dir()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.topologically_sort_graph_nodes"><code class="docutils literal notranslate"><span class="pre">topologically_sort_graph_nodes()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.update_domain"><code class="docutils literal notranslate"><span class="pre">update_domain()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.validate_batch_size"><code class="docutils literal notranslate"><span class="pre">validate_batch_size()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#modelopt.onnx.utils.validate_onnx"><code class="docutils literal notranslate"><span class="pre">validate_onnx()</span></code></a></li>
@@ -358,13 +359,16 @@
 <tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.utils.save_onnx_bytes_to_dir" title="modelopt.onnx.utils.save_onnx_bytes_to_dir"><code class="xref py py-obj docutils literal notranslate"><span class="pre">save_onnx_bytes_to_dir</span></code></a></p></td>
 <td><p>Saves the onnx bytes to a directory with specified file name.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.utils.update_domain" title="modelopt.onnx.utils.update_domain"><code class="xref py py-obj docutils literal notranslate"><span class="pre">update_domain</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.utils.topologically_sort_graph_nodes" title="modelopt.onnx.utils.topologically_sort_graph_nodes"><code class="xref py py-obj docutils literal notranslate"><span class="pre">topologically_sort_graph_nodes</span></code></a></p></td>
+<td><p>Stable-sort graph nodes so tensor producers precede consumers.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.utils.update_domain" title="modelopt.onnx.utils.update_domain"><code class="xref py py-obj docutils literal notranslate"><span class="pre">update_domain</span></code></a></p></td>
 <td><p>Updates the domain of all the nodes of the specified op_type to the specified domain.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.utils.validate_batch_size" title="modelopt.onnx.utils.validate_batch_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_batch_size</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.utils.validate_batch_size" title="modelopt.onnx.utils.validate_batch_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_batch_size</span></code></a></p></td>
 <td><p>Returns True if all the model inputs has batch dimension equal to batch_size.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#modelopt.onnx.utils.validate_onnx" title="modelopt.onnx.utils.validate_onnx"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_onnx</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#modelopt.onnx.utils.validate_onnx" title="modelopt.onnx.utils.validate_onnx"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate_onnx</span></code></a></p></td>
 <td><p>Returns True if the onnx_bytes is valid, else False.</p></td>
 </tr>
 </tbody>
@@ -1227,6 +1231,24 @@ leaving unreachable value_info entries.</p>
 <li><p><strong>onnx_dir</strong> (<em>str</em>)</p></li>
 <li><p><strong>onnx_name</strong> (<em>str</em>)</p></li>
 </ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><em>None</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="modelopt.onnx.utils.topologically_sort_graph_nodes">
+<span class="sig-name descname"><span class="pre">topologically_sort_graph_nodes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">graph</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#modelopt.onnx.utils.topologically_sort_graph_nodes" title="Link to this definition"></a></dt>
+<dd><p>Stable-sort graph nodes so tensor producers precede consumers.</p>
+<p>Unlike GraphSurgeon topological sorting, this operates directly on GraphProto
+nodes and does not import/export tensor metadata that may include ONNX enum
+dtypes such as BF16, which can be misinterpreted as NumPy dtypes during
+conversion.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>graph</strong> (<em>GraphProto</em>)</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><em>None</em></p>

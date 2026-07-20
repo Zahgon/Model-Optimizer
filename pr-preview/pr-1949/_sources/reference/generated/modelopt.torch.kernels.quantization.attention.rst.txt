@@ -13,7 +13,7 @@ attention
 
 
 
-   modelopt.torch.kernels.quantization.attention.p_qdq
+   modelopt.torch.kernels.quantization.attention.bmm2_qdq
 
 
 

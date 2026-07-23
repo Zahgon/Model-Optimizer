@@ -1,22 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""DMS KV cache: HF-compatible wrapper, combined cache layer, and contiguous cache layer.
-
-The paged cache layer (DMSPagedCacheLayer) is in dms.cache_paged.
-"""
 
 import functools
 from enum import Enum
@@ -28,13 +10,9 @@ from transformers.cache_utils import Cache
 
 from dms.cache_paged import DMSPagedCacheLayer
 
-# =============================================================================
-# Contiguous (non-paged) DMS cache layer
-# =============================================================================
 
 
 class DMSContCacheLayer(CacheLayerMixin):
-    """Used for storing contiguous (non-paged) cache."""
 
     def __init__(
         self,
@@ -63,20 +41,10 @@ class DMSContCacheLayer(CacheLayerMixin):
         self.device = None
 
     def offload(self):
-        """Offload cache tensors to CPU."""
-        if self.key_cache is not None:
-            self.key_cache = self.key_cache.to("cpu", non_blocking=True)
-            self.value_cache = self.value_cache.to("cpu", non_blocking=True)
-            self.eviction_info = self.eviction_info.to("cpu", non_blocking=True)
-            self.cache_seq_lengths = self.cache_seq_lengths.to("cpu", non_blocking=True)
+        pass
 
     def prefetch(self):
-        """Prefetch cache tensors back to the original device."""
-        if self.key_cache is not None and self.key_cache.device != self.device:
-            self.key_cache = self.key_cache.to(self.device, non_blocking=True)
-            self.value_cache = self.value_cache.to(self.device, non_blocking=True)
-            self.eviction_info = self.eviction_info.to(self.device, non_blocking=True)
-            self.cache_seq_lengths = self.cache_seq_lengths.to(self.device, non_blocking=True)
+        pass
 
     def reset(self):
         """Reset cache to uninitialized state."""
@@ -135,29 +103,19 @@ class DMSContCacheLayer(CacheLayerMixin):
         )
 
     def get_mask_sizes(self, cache_position: torch.Tensor) -> tuple[int, int]:
-        """Return the length and offset of the cache, used to generate the mask."""
-        kv_offset = 0
-        query_length = cache_position.shape[0]
-        past_seen_tokens = self.get_seq_length()
-        kv_length = query_length + past_seen_tokens
-        return kv_length, kv_offset
+        pass
 
     def get_seq_length(self) -> int:
         """Returns the sequence length of the cached states."""
         return self.cumulative_length
 
     def get_max_cache_shape(self) -> int:
-        """Returns the maximum sequence length of the cache object."""
-        return self.max_context_length
+        pass
 
 
-# =============================================================================
-# Combined contiguous + paged cache layer
-# =============================================================================
 
 
 class Mode(Enum):
-    """Cache operation modes."""
 
     START = 0
     PREFILL = 1
@@ -165,10 +123,6 @@ class Mode(Enum):
 
 
 class DMSCombinedCacheLayer(CacheLayerMixin):
-    """Used for handling prefill along with inference.
-
-    Contiguous cache is used for recent tokens, paged cache is used for tokens outside of the sliding window.
-    """
 
     def __init__(
         self,
@@ -207,14 +161,10 @@ class DMSCombinedCacheLayer(CacheLayerMixin):
         self.cumulative_length = 0
 
     def offload(self):
-        """Offload cache tensors to CPU."""
-        self.paged_cache.offload()
-        self.cont_cache.offload()
+        pass
 
     def prefetch(self):
-        """Prefetch cache tensors back to the original device."""
-        self.paged_cache.prefetch()
-        self.cont_cache.prefetch()
+        pass
 
     def reset(self):
         """Reset both sub-caches and return to start mode."""
@@ -276,7 +226,6 @@ class DMSCombinedCacheLayer(CacheLayerMixin):
                 min=0
             )
 
-            # move what we can to the paged cache
 
             cumulative_length_to_paged_cache = keys_to_paged_cache.shape[2]
 
@@ -318,7 +267,6 @@ class DMSCombinedCacheLayer(CacheLayerMixin):
         if self.current_mode == Mode.PREFILL:
             pass
         elif self.current_mode == Mode.INFERENCE:
-            # Revert last self.window_size keys and values to contiguous cache
             raise NotImplementedError("Cannot revert to prefill mode from inference mode")
         elif self.current_mode == Mode.START:
             pass
@@ -362,23 +310,16 @@ class DMSCombinedCacheLayer(CacheLayerMixin):
         )
 
     def get_recent_cache(self):
-        """Get the recent contiguous cache contents."""
-        assert self.current_mode == Mode.PREFILL, (
-            f"current_mode: {self.current_mode} is not Mode.PREFILL"
-        )
-        return self.cont_cache.get_cache()
+        pass
 
     def get_recent_cache_csize(self):
-        """Get the cumulative length of the recent cache."""
-        return self.cont_cache.cumulative_length
+        pass
 
     def get_paged_cache_csize(self):
-        """Get the cumulative length of the paged cache."""
-        return self.paged_cache.cumulative_length
+        pass
 
     def get_paged_cache(self):
-        """Get the paged cache layer."""
-        return self.paged_cache
+        pass
 
     def is_inference_mode(self):
         """Check if in inference mode."""
@@ -389,33 +330,22 @@ class DMSCombinedCacheLayer(CacheLayerMixin):
         return self.current_mode == Mode.PREFILL
 
     def is_start_mode(self):
-        """Check if in start mode."""
-        return self.current_mode == Mode.START
+        pass
 
     def get_mask_sizes(self, cache_position: torch.Tensor) -> tuple[int, int]:
-        """Return the length and offset of the cache, used to generate the mask."""
-        kv_offset = 0
-        query_length = cache_position.shape[0]
-        past_seen_tokens = self.get_seq_length()
-        kv_length = query_length + past_seen_tokens
-        return kv_length, kv_offset
+        pass
 
     def get_seq_length(self) -> int:
         """Returns the sequence length of the cached states."""
         return self.cumulative_length
 
     def get_max_cache_shape(self) -> int:
-        """Returns the maximum sequence length of the cache object."""
-        return self.paged_cache.max_context_length
+        pass
 
 
-# =============================================================================
-# HuggingFace-compatible DMS cache wrapper
-# =============================================================================
 
 
 class DMSCache(Cache):
-    """HuggingFace Cache implementation for DMS with combined cache layers."""
 
     def __init__(
         self,
@@ -481,8 +411,7 @@ class DMSCache(Cache):
         return self.current_mode == Mode.INFERENCE
 
     def is_start_mode(self):
-        """Check if in start mode."""
-        return self.current_mode == Mode.START
+        pass
 
     @classmethod
     def from_legacy_cache(cls, past_key_values: tuple[tuple[torch.Tensor, torch.Tensor]]):
@@ -497,8 +426,7 @@ class DMSCache(Cache):
         dtype: torch.dtype,
         device: torch.device,
     ):
-        """Perform early initialization (not supported)."""
-        return None  # not supported
+        pass
 
     def __iter__(self):
         raise NotImplementedError("Not Supported")

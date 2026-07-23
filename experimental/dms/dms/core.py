@@ -1,19 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""DMS core operations: attention I/O, gating, output types, chunked prefill, and training state."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,39 +14,19 @@ from dms.logging import get_logger
 logger = get_logger("DMSCore")
 
 
-# =============================================================================
-# Setup utilities
-# =============================================================================
 
 
 def setup_compile_limit_for_dms(compile_limit: int = 72):
     """Set the torch.compile cache size limit for DMS layer compilation."""
-    # we want to compile the prepare_attention_input and post_process_attention_output functions
-    # for each layer
     if torch._dynamo.config.cache_size_limit != compile_limit:
         logger.info(f"Setting up compile limit for DMS to {compile_limit}")
         torch._dynamo.config.cache_size_limit = compile_limit
 
 
-# =============================================================================
-# Training state
-# =============================================================================
 
 
 @dataclass
 class DMSTrainingStateAux:
-    """Auxiliary state information for DMS training.
-
-    Attributes:
-        dms_teacher_mode: Whether the model is in teacher mode.
-        target_frac_to_close: Target fraction of DMS key-value pairs to evict.
-        current_step: Current training step.
-        grad_acc_step: Gradient accumulation step.
-        process_index: Index of the current process in distributed training.
-        noise: Tensor of noise values per layer (shape: [num_layers, ...]).
-        right_padding_size: Right padding size per batch item (shape: [batch_size]).
-        kv_cache_shape: Shape tuple for KV cache (num_layers, batch_size, num_kv_heads, seq_length).
-    """
 
     dms_teacher_mode: bool
     target_frac_to_close: float | None
@@ -73,22 +38,10 @@ class DMSTrainingStateAux:
     kv_cache_shape: tuple[int, int, int, int]  # num_layers, batch_size, num_kv_heads, seq_length
 
 
-# =============================================================================
-# Output dataclasses
-# =============================================================================
 
 
 @dataclass
 class DMSBaseModelOutputWithPastAndCR(BaseModelOutputWithPast):
-    """DMS base model output with compression ratio.
-
-    Args:
-        cr: (`float`, *optional*, returned when DMS cache is used):
-            Compression ratio, that is size of cache without compression
-            divided by size of cache with compression
-        dms_frac_closed: (`torch.Tensor`, *optional*, returned when DMS cache is used):
-            Per head average number of tokens (soft) evicted by DMS, used for DMS loss computation.
-    """
 
     cr: float | None = None
     dms_frac_closed: torch.Tensor | None = None
@@ -96,24 +49,12 @@ class DMSBaseModelOutputWithPastAndCR(BaseModelOutputWithPast):
 
 @dataclass
 class DMSCausalLMOutputWithPastAndCR(CausalLMOutputWithPast):
-    """DMS causal LM output with compression ratio.
-
-    Args:
-        cr: (`float`, *optional*, returned when DMS cache is used):
-            Compression ratio, that is size of cache without compression
-            divided by size of cache with compression
-        dms_frac_closed: (`torch.Tensor`, *optional*, returned when DMS cache is used):
-            Per head average number of tokens (soft) evicted by DMS, used for DMS loss computation.
-    """
 
     cr: float | None = None
     dms_loss: torch.Tensor | None = None
     dms_frac_closed: torch.Tensor | None = None
 
 
-# =============================================================================
-# Attention input preparation and output processing
-# =============================================================================
 
 
 @torch.compile()
@@ -253,9 +194,6 @@ def get_gating_with_noise(gating_weights: torch.Tensor, noise: torch.Tensor, tau
     return probs, discretized, logits
 
 
-# =============================================================================
-# Chunked prefill
-# =============================================================================
 
 
 def run_decoder_layers(
@@ -279,7 +217,6 @@ def run_decoder_layers(
             num_layers += 1
             acc_dms_frac_closed += dms_frac_closed
 
-    # NOTE: assumption that each attention enabled layer has the same number of attention heads
     dms_frac_closed = acc_dms_frac_closed / num_layers if num_layers > 0 else None
     return hidden_states, dms_frac_closed
 
@@ -342,7 +279,6 @@ def dms_perform_chunked_prefill(
             unpadded_chunk_len = hidden_states_chunk.shape[1]
 
             if attention_mask is not None:
-                # take attention mask from the last query
                 assert attention_mask.shape[-1] == seq_len, (
                     f"attention_mask.shape[-1]: {attention_mask.shape[-1]} != {seq_len}"
                 )

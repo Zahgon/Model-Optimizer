@@ -1,27 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""Training entry point for Qwen3 model with DMS.
-
-Usage:
-    # First run prepares the dataset (single process):
-    python -m models.qwen3.train --config configs/qwen3_8b.yaml --prepare-dataset-only
-
-    # Then launch distributed training:
-    accelerate launch -m models.qwen3.train --config configs/qwen3_8b.yaml
-"""
 
 import argparse
 import functools
@@ -59,9 +36,6 @@ from .modeling_qwen3_dms import Qwen3ForCausalLMDMS
 logger = get_logger("Train")
 
 
-# =============================================================================
-# Config loading
-# =============================================================================
 
 
 def load_config(path: str) -> dict:
@@ -97,9 +71,6 @@ def resolve_checkpoint(cfg: dict) -> str | None:
     return resume
 
 
-# =============================================================================
-# Dataset parsing
-# =============================================================================
 
 
 def _parse_data_blend_elements(blend_string: str) -> list[DataBlendElement]:
@@ -141,9 +112,6 @@ def _create_train_dataset(
     return Dataset.from_generator(lambda: (data_blend[i] for i in range(len(data_blend))))
 
 
-# =============================================================================
-# Model building
-# =============================================================================
 
 
 def build_combined_model(
@@ -199,9 +167,6 @@ def build_combined_model(
     )
 
 
-# =============================================================================
-# Student model extraction
-# =============================================================================
 
 AUTO_MAP_CONFIG = {
     "AutoConfig": "configuration_qwen3_dms.Qwen3ConfigDMS",
@@ -236,7 +201,6 @@ def extract_student_model(
     student_model.save_pretrained(save_path)
     tokenizer.save_pretrained(save_path)
 
-    # Update config.json with auto_map
     config_path = Path(save_path) / "config.json"
     with open(config_path) as f:
         config = json.load(f)
@@ -245,7 +209,6 @@ def extract_student_model(
     with open(config_path, "w") as f:
         json.dump(config, f, indent=2)
 
-    # Copy model implementation files for trust_remote_code
     model_dir = Path(__file__).parent
     for src_name in ["configuration_qwen3_dms.py", "modeling_qwen3_dms.py"]:
         shutil.copy(model_dir / src_name, Path(save_path) / src_name)
@@ -253,9 +216,6 @@ def extract_student_model(
     logger.info(f"Successfully saved student model to: {save_path}")
 
 
-# =============================================================================
-# Main entry point
-# =============================================================================
 
 
 def main() -> None:
@@ -276,7 +236,6 @@ def main() -> None:
     data_cfg = cfg["data"]
     hf_trainer_cfg = cfg["hf_trainer"]
 
-    # Build model arguments
     model_args = DistillationModelArguments(
         student=ModelArguments(
             model_name_or_path=model_cfg["name"],
@@ -292,7 +251,6 @@ def main() -> None:
         ),
     )
 
-    # Resolve checkpoint resume
     checkpoint_path = resolve_checkpoint(cfg)
     if checkpoint_path:
         hf_trainer_cfg["resume_from_checkpoint"] = checkpoint_path
@@ -301,7 +259,6 @@ def main() -> None:
 
     logger.info(f"\n--- Config ---\n{yaml.dump(cfg, default_flow_style=False)}")
 
-    # Tokenizer
     tokenizer = get_tokenizer(model_args.student)
     tokenizer_kwargs = data_cfg.get("tokenizer_kwargs", {})
     configured_tokenizer = ConfiguredTokenizer(
@@ -310,17 +267,14 @@ def main() -> None:
         encode_kwargs={},
     )
 
-    # Dataset
     train_dataset = _create_train_dataset(data_cfg, configured_tokenizer)
 
     if args.prepare_dataset_only:
         logger.info("Dataset preparation complete. Exiting (--prepare-dataset-only).")
         return
 
-    # Save config for reproducibility
     save_config(cfg, training_args.output_dir)
 
-    # Build model
     trainer_state = DMSTrainerState()
     combined_model = build_combined_model(
         model_args=model_args,
@@ -349,14 +303,12 @@ def main() -> None:
 
     trainer_state.set_trainer(trainer)
 
-    # Train
     if checkpoint_path and os.path.exists(checkpoint_path):
         logger.info(f"Resuming from checkpoint: {checkpoint_path}")
         trainer.train(resume_from_checkpoint=checkpoint_path)
     else:
         trainer.train()
 
-    # Auto-save student model at end of training
     student_model_path = os.path.join(training_args.output_dir, "student_model")
     extract_student_model(combined_model, tokenizer, student_model_path)
 

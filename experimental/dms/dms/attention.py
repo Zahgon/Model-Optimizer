@@ -1,19 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""DMS attention: dispatch, training mode (FlexAttention), and inference mode (Flash Attention)."""
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -42,9 +27,6 @@ except ImportError as e:
     dms_run_prefill_flex = None
 
 
-# =============================================================================
-# Dispatch
-# =============================================================================
 
 
 def dms_attention(
@@ -65,7 +47,6 @@ def dms_attention(
     If dms_cache is None, we are in train mode, otherwise we are in eval mode.
     """
     if dms_cache is None:
-        # train mode
         attn_output = dms_attn_train_mode(
             q_flash=new_q_flash,
             k=new_k,
@@ -78,7 +59,6 @@ def dms_attention(
             train_attn_kwargs=train_attn_kwargs,
         )
     else:
-        # eval mode
         decisions = decisions.to(torch.int32)
 
         attn_output = dms_attn_eval_mode(
@@ -95,9 +75,6 @@ def dms_attention(
     return attn_output
 
 
-# =============================================================================
-# Training mode (FlexAttention with soft gating)
-# =============================================================================
 
 MASK_VALUE = -50000.0  # score used to mask tokens in attention
 
@@ -135,7 +112,6 @@ def dms_attn_train_mode(
     assert layer_idx >= 0, f"layer_idx: {layer_idx} is not >= 0"
 
     decision_logits = decision_logits.reshape(page_batch, seq_len)
-    # note that dms has shifted the decision logits by 1
     decision_logits = torch.nn.functional.pad(decision_logits[..., 1:], (0, 1), value=0.0)
     dms_mask_values = torch.nn.functional.logsigmoid(-decision_logits)
     k = k.reshape(page_batch, 1, seq_len, head_dim_k)
@@ -144,17 +120,7 @@ def dms_attn_train_mode(
     q_flash = q_flash.transpose(1, 2)
 
     def score_mod(score, b, h, q_idx, k_idx):
-        causal = q_idx >= k_idx
-        within_sliding_window = q_idx - k_idx <= window_size
-
-        causal = causal.to(score.dtype)
-        within_sliding_window = within_sliding_window.to(score.dtype)
-
-        modified_score = within_sliding_window * score + (1 - within_sliding_window) * (
-            dms_mask_values[b, k_idx] + score
-        )
-
-        return (1 - causal) * MASK_VALUE + causal * modified_score
+        pass
 
     attn_output = torch.compile(flex_attention)(
         query=q_flash,
@@ -173,9 +139,6 @@ def dms_attn_train_mode(
     return attn_output
 
 
-# =============================================================================
-# Inference mode (Flash Attention + paged KV cache)
-# =============================================================================
 
 
 def dms_attn_eval_mode(

@@ -1,35 +1,6 @@
-# Adapted from https://github.com/huggingface/transformers/blob/47b0e478f324b54f177ea7998a0791870fdd0324/src/transformers/models/qwen3/modeling_qwen3.py
 
-# Copyright 2025 The Qwen team, Alibaba Group and the HuggingFace Inc. team. All rights reserved.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""Qwen3 model with DMS (Dynamic Memory Sparsification)."""
 
 import torch
 from dms.attention import dms_attention
@@ -71,7 +42,6 @@ logger = get_logger("Qwen3ForCausalLMDMS")
 
 
 class Qwen3AttentionDMS(Qwen3Attention):
-    """Multi-headed attention from 'Attention Is All You Need' paper."""
 
     def __init__(self, config: Qwen3ConfigDMS, layer_idx: int):
         """Initialize the Qwen3AttentionDMS model."""
@@ -160,7 +130,6 @@ class Qwen3AttentionDMS(Qwen3Attention):
 
 
 class Qwen3DecoderLayerDMS(GradientCheckpointingLayer):
-    """A modified version of the transformers Qwen3DecoderLayer model."""
 
     def __init__(self, config: Qwen3ConfigDMS, layer_idx: int):
         """Initialize the Qwen3DecoderLayerDMS model."""
@@ -191,7 +160,6 @@ class Qwen3DecoderLayerDMS(GradientCheckpointingLayer):
     ) -> torch.Tensor:
         """A modified version of the forward pass from the transformers Qwen3DecoderLayer model."""
         residual = hidden_states
-        # Self Attention
         pre_attn_norm_hidden_states = hidden_states
         post_attn_norm_hidden_states = self.input_layernorm(hidden_states)
         hidden_states, decisions = self.self_attn(
@@ -208,7 +176,6 @@ class Qwen3DecoderLayerDMS(GradientCheckpointingLayer):
         )
         hidden_states = residual + hidden_states
 
-        # Fully Connected
         residual = hidden_states
         hidden_states = self.post_attention_layernorm(hidden_states)
         hidden_states = self.mlp(hidden_states)
@@ -228,7 +195,6 @@ class Qwen3DecoderLayerDMS(GradientCheckpointingLayer):
 
 
 class Qwen3PreTrainedModelDMS(PreTrainedModel):
-    """A modified version of the transformers Qwen3PreTrainedModel model."""
 
     config: Qwen3ConfigDMS
     base_model_prefix = "model"
@@ -248,7 +214,6 @@ class Qwen3PreTrainedModelDMS(PreTrainedModel):
 
 
 class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
-    """A modified version of the transformers Qwen3Model model."""
 
     def __init__(self, config: Qwen3ConfigDMS):
         """Initialize the Qwen3ModelDMS model."""
@@ -268,7 +233,6 @@ class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
         self.gradient_checkpointing = False
         self.has_sliding_layers = "sliding_attention" in self.config.layer_types
 
-        # Initialize weights and apply final processing
         self.post_init()
 
     def forward(
@@ -309,9 +273,7 @@ class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
         if position_ids is None:
             position_ids = cache_position.unsqueeze(0)
 
-        # It may already have been prepared by e.g. `generate`
         if not isinstance(causal_mask_mapping := attention_mask, dict):
-            # Prepare mask arguments
             mask_kwargs = {
                 "config": self.config,
                 "input_embeds": inputs_embeds,
@@ -320,11 +282,9 @@ class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
                 "past_key_values": past_key_values,
                 "position_ids": position_ids,
             }
-            # Create the masks
             causal_mask_mapping = {
                 "full_attention": create_causal_mask(**mask_kwargs),
             }
-            # The sliding window alternating layers are not always activated depending on the config
             if self.has_sliding_layers:
                 causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
                     **mask_kwargs
@@ -332,7 +292,6 @@ class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
 
         hidden_states = inputs_embeds
 
-        # create position embeddings to be shared across the decoder layers
         position_embeddings = self.rotary_emb(hidden_states, position_ids)
 
         hidden_states, dms_frac_closed = dms_perform_chunked_prefill(
@@ -360,7 +319,6 @@ class Qwen3ModelDMS(Qwen3PreTrainedModelDMS):
 
 
 class Qwen3ForCausalLMDMS(Qwen3PreTrainedModelDMS, GenerationMixin):
-    """A modified version of the transformers Qwen3ForCausalLM model."""
 
     _tied_weights_keys = ["lm_head.weight"]
     _tp_plan = {"lm_head": "colwise_rep"}
@@ -373,7 +331,6 @@ class Qwen3ForCausalLMDMS(Qwen3PreTrainedModelDMS, GenerationMixin):
         self.vocab_size = config.vocab_size
         self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
 
-        # Initialize weights and apply final processing
         self.post_init()
 
     def get_cache(self, preallocate_for_tokens: int | None = None):
@@ -428,7 +385,6 @@ class Qwen3ForCausalLMDMS(Qwen3PreTrainedModelDMS, GenerationMixin):
         )
 
         hidden_states = outputs.last_hidden_state
-        # Only compute necessary logits, and do not upcast them to float if we are not computing the loss
         slice_indices = (
             slice(-logits_to_keep, None) if isinstance(logits_to_keep, int) else logits_to_keep
         )
@@ -475,15 +431,14 @@ class Qwen3ForCausalLMDMS(Qwen3PreTrainedModelDMS, GenerationMixin):
 
 
 class Qwen3ForSequenceClassificationDMS(GenericForSequenceClassification, Qwen3PreTrainedModelDMS):
-    """Qwen3 model for sequence classification with DMS."""
+    pass
 
 
 class Qwen3ForTokenClassificationDMS(GenericForTokenClassification, Qwen3PreTrainedModelDMS):
-    """Qwen3 model for token classification with DMS."""
+    pass
 
 
 class Qwen3ForQuestionAnsweringDMS(GenericForQuestionAnswering, Qwen3PreTrainedModelDMS):
-    """Qwen3 model for question answering with DMS."""
 
     base_model_prefix = "transformer"  # For BC, where `transformer` was used instead of `model`
 

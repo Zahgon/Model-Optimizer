@@ -1,26 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""Data pipeline for DMS training: dataset loading, tokenization, blending, and concatenation.
-
-To add a new dataset:
-1. Define a filter_fn and extract_fn for your dataset
-2. Create a DatasetInfo instance at the bottom of this file
-3. Reference it by name in your YAML config's data.blend field
-   (e.g. "MyNewDataset:0.5,OpenR1Math220k:0.5")
-"""
 
 import hashlib
 import json
@@ -38,21 +16,16 @@ from dms.logging import get_logger
 
 logger = get_logger("Data")
 
-# Cache directory structure constants
 _CACHE_DIR_NAME = "datasets_cache"
 _CACHE_PLAIN = "plain"
 _CACHE_TOKENIZED = "tokenized"
 _CACHE_SHUFFLED = "shuffled"
 _CACHE_CONCATENATED = "concatenated"
 
-# Default parallelism for dataset operations
 _DEFAULT_FILTER_NUM_PROC = 8
 _DEFAULT_TOKENIZE_NUM_PROC = 32
 
 
-# =============================================================================
-# Dataset pipeline utilities
-# =============================================================================
 
 
 def _get_module_dir() -> Path:
@@ -93,13 +66,6 @@ def _load_or_create_cached_dataset(
 
 @dataclass
 class ConfiguredTokenizer:
-    """A tokenizer with pre-configured kwargs for chat template and encoding.
-
-    Attributes:
-        tokenizer: The underlying HuggingFace tokenizer.
-        apply_chat_template_kwargs: Additional kwargs for apply_chat_template.
-        encode_kwargs: Additional kwargs for encode.
-    """
 
     tokenizer: PreTrainedTokenizerBase
     apply_chat_template_kwargs: dict[str, Any] = field(default_factory=dict)
@@ -131,22 +97,6 @@ class ConfiguredTokenizer:
 
 @dataclass
 class DatasetInfo:
-    """Configuration for loading and processing a dataset.
-
-    To add a new dataset, create a DatasetInfo instance with:
-    - args/kwargs for HuggingFace load_dataset
-    - filter_fn to select relevant samples
-    - extract_fn to transform samples into chat format
-
-    See the dataset definitions at the bottom of this file for examples.
-
-    Attributes:
-        args: Positional arguments for load_dataset.
-        kwargs: Keyword arguments for load_dataset.
-        filter_fn: Function to filter dataset samples.
-        extract_fn: Function to extract/transform samples into chat format.
-        caching_enabled: Whether to cache intermediate results to disk.
-    """
 
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
@@ -177,10 +127,7 @@ class DatasetInfo:
         cache_path = self._get_cache_base_path() / _CACHE_PLAIN
 
         def create_dataset() -> Dataset:
-            dataset = load_dataset(*self.args, **self.kwargs)
-            dataset = dataset.filter(self.filter_fn, num_proc=_DEFAULT_FILTER_NUM_PROC)
-            dataset = dataset.map(self.extract_fn, num_proc=_DEFAULT_FILTER_NUM_PROC)
-            return dataset
+            pass
 
         return _load_or_create_cached_dataset(
             cache_path=cache_path,
@@ -200,17 +147,7 @@ class DatasetInfo:
         )
 
         def create_tokenized() -> Dataset:
-            def apply_tokenizer(sample: dict[str, Any]) -> dict[str, Any]:
-                conversation = sample["conversation"]
-                prompt = configured_tokenizer.apply_chat_template(conversation)
-                encoded_prompt = configured_tokenizer.encode(prompt)
-                return {
-                    "conversation": conversation,
-                    "prompt": prompt,
-                    "encoded_prompt": encoded_prompt,
-                }
-
-            return dataset.map(apply_tokenizer, num_proc=_DEFAULT_TOKENIZE_NUM_PROC)
+            pass
 
         return _load_or_create_cached_dataset(
             cache_path=cache_path,
@@ -271,40 +208,7 @@ class DatasetInfo:
         )
 
         def create_concatenated() -> Dataset:
-            concatenated_samples: list[dict[str, Any]] = []
-            current_context: dict[str, Any] = {
-                "prompt": "",
-                "encoded_prompt": [],
-                "num_samples": 0,
-            }
-
-            for sample in tqdm(dataset, desc="Concatenating dataset"):
-                current_context["prompt"] += sample["prompt"]
-                current_context["encoded_prompt"] += sample["encoded_prompt"]
-                current_context["num_samples"] += 1
-
-                while len(current_context["encoded_prompt"]) >= concat_up_to:
-                    # Store the full context before trimming
-                    full_encoded = current_context["encoded_prompt"]
-                    current_context["encoded_prompt_untrimmed"] = full_encoded
-                    current_context["encoded_prompt"] = full_encoded[:concat_up_to]
-                    concatenated_samples.append(current_context)
-
-                    # Handle overflow tokens
-                    remaining_tokens = full_encoded[concat_up_to:]
-                    current_context = {
-                        "prompt": "",
-                        "encoded_prompt": [],
-                        "num_samples": 0,
-                    }
-
-                    if not concat_always_start_new and remaining_tokens:
-                        current_context["encoded_prompt"] = remaining_tokens
-                        current_context["num_samples"] = 1
-
-            result = Dataset.from_list(concatenated_samples)
-            logger.info(f"Created concatenated dataset with {len(result)} samples")
-            return result
+            pass
 
         return _load_or_create_cached_dataset(
             cache_path=cache_path,
@@ -340,17 +244,13 @@ class DatasetInfo:
         Returns:
             Processed HuggingFace Dataset.
         """
-        # Stage 1: Load and filter/extract
         dataset = self._load_plain_dataset()
 
-        # Stage 2: Tokenize
         dataset = self._tokenize_dataset(dataset, configured_tokenizer)
 
-        # Stage 3: Shuffle (optional)
         if shuffle_seed is not None:
             dataset = self._shuffle_dataset(dataset, configured_tokenizer, shuffle_seed)
 
-        # Stage 4: Concatenate (optional)
         if concat_up_to is not None:
             dataset = self._concatenate_dataset(
                 dataset,
@@ -363,14 +263,10 @@ class DatasetInfo:
         return dataset
 
 
-# =============================================================================
-# Data blending
-# =============================================================================
 
 
 @dataclass
 class DataBlendElement:
-    """A single dataset element with its blend weight."""
 
     dataset: DatasetInfo
     weight: float  # weight in the datablend (should be > 0.0)
@@ -380,18 +276,6 @@ class DataBlendElement:
 
 
 class DataBlend:
-    """Blends multiple datasets with configurable weights.
-
-    Args:
-        data_blend_elements: list of datasets along with their weights in the datablend
-        configured_tokenizer: the tokenizer to use for the dataset
-        train_samples: the number of samples to provide
-        seed: used for datasets and datablend shuffling
-        concat_up_to: each sample is concatenated to match this length
-        concat_always_start_new: if true then suffixes of documents
-            that do not fit in concat_up_to context will be discarded,
-            otherwise they will be put at the beginning of the next context.
-    """
 
     def __init__(
         self,
@@ -429,7 +313,6 @@ class DataBlend:
         self.normalized_weights = np.array(self.dataset_weights, dtype=np.float64)
         self.normalized_weights /= self.normalized_weights.sum()
 
-        # self[id] ->  dataset id
         self.sample_mapping = []
         for i, nw in enumerate(self.normalized_weights):
             nw = nw.item()
@@ -459,42 +342,14 @@ class DataBlend:
         return ds_sample_augmented
 
 
-# =============================================================================
-# Dataset definitions
-#
-# To add a new dataset:
-# 1. Define filter_fn and extract_fn functions
-# 2. Create a DatasetInfo instance
-# 3. Reference it by name in YAML config data.blend field
-# =============================================================================
 
 
-## OpenR1-Math-220k
 def openr1_math_220k_filter_fn(ds_elem: Any) -> bool:
-    """Filter function to keep only samples with verified correct solutions."""
-    return any(ds_elem["correctness_math_verify"])
+    pass
 
 
 def openr1_math_220k_extract_fn(ds_elem: Any) -> dict[str, Any]:
-    """Extract problem-solution chat format from a dataset element."""
-    problem = ds_elem["problem"]
-    solution = None
-    for gen, correctness in zip(ds_elem["generations"], ds_elem["correctness_math_verify"]):
-        if correctness:
-            solution = gen
-
-    assert solution is not None, (
-        "solution is None, filtering should remove problems without correct solutions"
-    )
-
-    chat = {
-        "conversation": [
-            {"role": "user", "content": problem},
-            {"role": "assistant", "content": solution},
-        ]
-    }
-
-    return chat
+    pass
 
 
 OpenR1Math220k = DatasetInfo(

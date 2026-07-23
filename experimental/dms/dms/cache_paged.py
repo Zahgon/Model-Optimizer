@@ -1,19 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""Paged DMS cache layer implementation with block-based memory management."""
 
 import gc
 import math
@@ -45,18 +30,14 @@ def _aux_potential_eviction(
     next_position_within_block: torch.Tensor,
 ):
     """Adding a new element to KV cache may lead to eviction of the last element in the DMS sliding window."""
-    # For each batch element the block table contains a list of blocks allocated for this batch element
     block_ids = block_table[page_batch_index, to_be_evicted_table_block_id]
 
-    # Override the last element of the sliding window with the new element if the last element of the sliding window
-    # is marked for the eviction and the window is full
     blocks[block_ids, to_be_evicted_position_within_block, :, :] = (
         blocks[block_ids, to_be_evicted_position_within_block, :, :]
         * (1 - to_be_evicted_mask[:, None, None])
         + vals_for_replacement[:, 0, None, :] * to_be_evicted_mask[:, None, None]
     )
 
-    # Otherwise write the new element to the next position within the last allocated block
     block_ids = block_table[page_batch_index, last_table_block_id]
     blocks[block_ids, next_position_within_block, :, :] = blocks[
         block_ids, next_position_within_block, :, :
@@ -74,8 +55,6 @@ def _aux_no_eviction(
     next_position_within_block: torch.Tensor,
 ):
     """Adding new element to kv cache without eviction of the last element."""
-    # otherwise write the new element to the next position within the last
-    # allocated block
     block_ids = block_table[page_batch_index, last_table_block_id]
     blocks[block_ids, next_position_within_block, :, :] = vals_for_replacement[:, 0, None, :]
 
@@ -94,17 +73,11 @@ def _aux_update_single(
     page_batch_index: torch.Tensor,
 ) -> torch.Tensor:
     """Updates the paged cache during token by token generation."""
-    # page_batch, seq_len, head_dim = key_states.size()
-    # page_batch, seq_len = eviction_info.size()
-    # page_batch_index is a tensor of shape (page_batch,): 0, 1, 2, ... page_batch - 1
     block_size = key_blocks.size(1)
 
     last_table_block_id = cache_seq_lengths // block_size
     next_position_within_block = cache_seq_lengths % block_size
 
-    # `recent_info_position` points to the next position in the sliding window; when the sliding window is full,
-    # it points to the first position. Not-filled elements are not zeroed out and not marked for eviction
-    # (see recent_info initialization).
     if recent_info is not None:  # DMS eviction is enabled
         assert recent_info_position is not None
         eviction_candidate_info_position = recent_info_position % recent_info.size(1)
@@ -113,9 +86,6 @@ def _aux_update_single(
             page_batch_index, eviction_candidate_info_position
         ]  # Note that this is zeroed out in the beginning
 
-        # `eviction_candidate_info[:, 1]` is 1 when the element is marked for eviction and 0 otherwise
-        # `block_table[eviction_candidate_info[:, 0] // block_size]` is the block id where the element resides
-        # and `eviction_candidate_info[:, 0] % block_size` is the position (offset) within the block
         to_be_evicted = eviction_candidate_info[:, 1] == 1
         to_be_evicted_kv = to_be_evicted.to(key_blocks.dtype)
         to_be_evicted_int = to_be_evicted.to(torch.int32)
@@ -155,12 +125,10 @@ def _aux_update_single(
             recent_info_position + recent_info.size(1) - 1
         ) % recent_info.size(1)
 
-        # Update the eviction info for the previous element in the sliding window (if present)
         recent_info[page_batch_index, previous_recent_info_position, 1] = (
             eviction_info[:, 0] * (cache_seq_lengths > 0).to(torch.int32)
         ).to(torch.int32)
 
-        # No info about eviction yet for the new element
         recent_info[page_batch_index, eviction_candidate_info_position, 1] = 0
         recent_info[page_batch_index, eviction_candidate_info_position, 0] = final_position
 
@@ -168,8 +136,6 @@ def _aux_update_single(
 
         cache_seq_lengths[...] = cache_seq_lengths + (1 - to_be_evicted_int)
 
-        # At the beginning of this function call block_table[cache_seq_lengths // block_size] points to a block with
-        # at least one free position; need to maintain this invariant by detecting filled blocks
         requires_free_page = torch.logical_and(
             (cache_seq_lengths % block_size) == 0, to_be_evicted_int == 0
         )
@@ -259,7 +225,6 @@ def _aux_update_many_handle_single_chunk(
 
     if recent_info is not None:  # DMS eviction is enabled
         assert recent_info_position is not None
-        # First we update the eviction info for the previous element if present
         update_eviction_info_positions = (recent_info_position - 1) % recent_info.size(1)
         update_eviction_info_mask = (cache_seq_lengths > 0).to(torch.int32)
 
@@ -269,10 +234,6 @@ def _aux_update_many_handle_single_chunk(
             * recent_info[page_batch_index, update_eviction_info_positions, 1]
         ).to(torch.int32)
 
-        # The following trick handles variable lens: if the index is longer than true_update_size, then pad the index
-        # with the last element within the true_update_size, e.g., [0, 1, 2, 3, 4, 5] and true_update_size = [3]
-        # means that we have [0, 1, 2, 2, 2, 2] . This will later be used to write the same element multiple times
-        # while preserving the constant shapes of the tensors.
 
         potential_eviction_positions_in_recent_info = (
             recent_info_position[:, None]
@@ -295,8 +256,6 @@ def _aux_update_many_handle_single_chunk(
             confirmed_evictions_mask, is_non_empty[:, None]
         )
 
-        # Account for the padding with the last element (as described above)
-        # to get a proper count of confirmed evictions
         confirmed_evictions_mask[:, 1:] = torch.logical_and(
             confirmed_evictions_mask[:, 1:],
             potential_eviction_positions_in_recent_info[:, 1:]
@@ -309,7 +268,6 @@ def _aux_update_many_handle_single_chunk(
             confirmed_evictions_cum_sum <= true_update_size[:, None],
         )
 
-        # Count how many new positions are needed for each element of the batch
         num_confirmed_evictions = confirmed_evictions_mask.to(torch.int32).sum(dim=-1)
         new_positions_used = true_update_size - num_confirmed_evictions
 
@@ -342,15 +300,11 @@ def _aux_update_many_handle_single_chunk(
             dim=-1,
         )
 
-        # Padding below allows for constant shape ops to take prefix
-        # of length new_positions_used from new_free_positions
         confirmed_evictions_padding = torch.zeros_like(confirmed_evictions_mask)
         padding_chunk_size = chunk_len - num_confirmed_evictions[:, None]
         indexer = torch.minimum(chunk_indexer[None, :], torch.clamp(padding_chunk_size - 1, min=0))
 
         confirmed_evictions_padding[page_batch_index[:, None], indexer] = True
-        # If only post eviction positions are used, then have writing padding that ends in the last of those positions,
-        # instead of the next free position
         confirmed_evictions_padding = torch.logical_and(
             confirmed_evictions_padding, padding_chunk_size > 0
         )
@@ -370,7 +324,6 @@ def _aux_update_many_handle_single_chunk(
             page_batch, chunk_len
         )
 
-        # Always perform dummy write for empty sequences
         new_write_positions = new_write_positions * is_non_empty[:, None] + cache_seq_lengths[
             :, None
         ] * (~is_non_empty[:, None])
@@ -397,7 +350,6 @@ def _aux_update_many_handle_single_chunk(
 
         recent_info_indexer = (recent_info_position[:, None] + recent_indexer) % recent_info.size(1)
 
-        # update the info about last window positions
 
         non_empty_update = (true_update_size[:, None] > 0).to(torch.int32)
 
@@ -458,7 +410,6 @@ def _aux_update_many_handle_single_chunk(
 
 
 class DMSPagedCacheLayer(CacheLayerMixin):
-    """Paged cache layer with block-based storage and optional DMS eviction."""
 
     def __init__(
         self,
@@ -503,16 +454,7 @@ class DMSPagedCacheLayer(CacheLayerMixin):
         self.prefill_mode = False
 
     def offload(self):
-        """Offload cache tensors to CPU."""
-        if self.key_blocks is not None:
-            self.key_blocks = self.key_blocks.to("cpu", non_blocking=True)
-            self.value_blocks = self.value_blocks.to("cpu", non_blocking=True)
-            self.block_table = self.block_table.to("cpu", non_blocking=True)
-            self.free_page_ids = self.free_page_ids.to("cpu", non_blocking=True)
-            self.cache_seq_lengths = self.cache_seq_lengths.to("cpu", non_blocking=True)
-            if self.recent_info is not None:
-                self.recent_info = self.recent_info.to("cpu", non_blocking=True)
-                self.recent_info_position = self.recent_info_position.to("cpu", non_blocking=True)
+        pass
 
     def enable_prefill_mode(self):
         """Enable prefill mode and disable eviction."""
@@ -529,18 +471,7 @@ class DMSPagedCacheLayer(CacheLayerMixin):
             self._initialize_recent_info()
 
     def prefetch(self):
-        """Prefetch cache tensors back to the original device."""
-        if self.key_blocks is not None and self.key_blocks.device != self.device:
-            self.key_blocks = self.key_blocks.to(self.device, non_blocking=True)
-            self.value_blocks = self.value_blocks.to(self.device, non_blocking=True)
-            self.block_table = self.block_table.to(self.device, non_blocking=True)
-            self.free_page_ids = self.free_page_ids.to(self.device, non_blocking=True)
-            self.cache_seq_lengths = self.cache_seq_lengths.to(self.device, non_blocking=True)
-            if self.recent_info is not None:
-                self.recent_info = self.recent_info.to(self.device, non_blocking=True)
-                self.recent_info_position = self.recent_info_position.to(
-                    self.device, non_blocking=True
-                )
+        pass
 
     def reset(self) -> None:
         """Resets the cache values while preserving the objects."""
@@ -710,7 +641,6 @@ class DMSPagedCacheLayer(CacheLayerMixin):
         sequence_lengths: torch.Tensor,
     ):
         assert self.cache_seq_lengths is not None
-        # Assume key and value states are left padded, e.g., [_, _, _, 1, 2, 3, 4]
 
         page_batch, seq_len, head_dim = key_states.size()
         assert page_batch == self.page_batch, (
@@ -849,13 +779,11 @@ class DMSPagedCacheLayer(CacheLayerMixin):
 
             free_blocks = self._get_free_pages(total_blocks_to_alloc)
 
-            # Greedy assignment of free blocks
             free_block_indexer = blocks_to_alloc.cumsum(dim=0)
 
             free_block_write_indexer = torch.arange(
                 max_blocks_to_alloc, device=self.device, dtype=torch.int32
             )
-            # For writing into the block table
             free_block_write_indexer = (
                 last_allocated_block_index[:, None] + 1 + free_block_write_indexer[None, :]
             )
@@ -869,14 +797,11 @@ class DMSPagedCacheLayer(CacheLayerMixin):
                 f" {(self.page_batch, max_blocks_to_alloc)}"
             )
 
-            # +1 acts as a sink for handling sizes < max_blocks_to_alloc
-            # free_block_write_indexer[a, b] where to write b'th free block for a'th page batch
             free_block_write_indexer = torch.minimum(
                 free_block_write_indexer,
                 last_allocated_block_index[:, None] + blocks_to_alloc[:, None] + 1,
             )
 
-            # free_blocks[free_block_get_indexer[a, b]] is the b'th free block for a'th page batch
             free_block_get_offset = torch.nn.functional.pad(free_block_indexer, (1, -1), value=0)
             free_block_get_indexer = torch.arange(
                 max_blocks_to_alloc, device=self.device, dtype=torch.int32
@@ -896,7 +821,6 @@ class DMSPagedCacheLayer(CacheLayerMixin):
                 f" {(self.page_batch, max_blocks_to_alloc)}"
             )
 
-            # If max_blocks_to_alloc is more than the number of blocks that we want
 
             mask = (free_block_write_indexer <= last_to_allocate_block_index[:, None]).to(
                 torch.int32
@@ -926,7 +850,6 @@ class DMSPagedCacheLayer(CacheLayerMixin):
             dtype=self.cache_seq_lengths.dtype,
         )
 
-        # Left padded input
 
         source_seq_positions = (seq_len - sequence_lengths)[:, None] + source_seq_positions[None, :]
         source_seq_positions = torch.clamp(source_seq_positions, max=seq_len - 1)
@@ -1038,17 +961,11 @@ class DMSPagedCacheLayer(CacheLayerMixin):
         return self.cache_seq_lengths
 
     def get_mask_sizes(self, cache_position: torch.Tensor) -> tuple[int, int]:
-        """Returns the length and offset of the cache, used to generate the mask."""
-        kv_offset = 0
-        query_length = cache_position.shape[0]
-        past_seen_tokens = self.get_seq_length()
-        kv_length = query_length + past_seen_tokens
-        return kv_length, kv_offset
+        pass
 
     def get_seq_length(self) -> int:
         """Returns the sequence length of the cached states."""
         return self.cumulative_length
 
     def get_max_cache_shape(self) -> int:
-        """Returns the maximum sequence length of the cache object."""
-        return self.max_context_length
+        pass

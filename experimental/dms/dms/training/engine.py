@@ -1,19 +1,4 @@
-# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 
-"""DMS training engine: model configuration, distillation, noise, trainer state, and combined model."""
 
 import hashlib
 import json
@@ -38,9 +23,6 @@ from dms.logging import get_logger
 logger = get_logger("Engine")
 
 
-# =============================================================================
-# Model configuration and loading
-# =============================================================================
 
 _DMS_PROJ_ALPHA_PATTERN = "dms_proj_alpha"
 _UNFROZEN_DUMMY_PATTERN = "_unfrozen_dummy_param"
@@ -48,7 +30,6 @@ _UNFROZEN_DUMMY_PATTERN = "_unfrozen_dummy_param"
 
 @dataclass
 class ModelArguments:
-    """Arguments for specifying a model to load."""
 
     model_name_or_path: str = field(
         default="Qwen/Qwen3-0.6B",
@@ -67,7 +48,6 @@ class ModelArguments:
 
 @dataclass
 class DistillationModelArguments:
-    """Arguments for student-teacher distillation setup."""
 
     student: ModelArguments = field(default_factory=ModelArguments)
     teacher: ModelArguments = field(default_factory=ModelArguments)
@@ -183,9 +163,6 @@ def get_tokenizer(model_args: ModelArguments) -> PreTrainedTokenizer:
     return AutoTokenizer.from_pretrained(model_args.model_name_or_path)
 
 
-# =============================================================================
-# DMS noise generation and schedule
-# =============================================================================
 
 
 def get_gumbel_dist(dtype, device):
@@ -246,20 +223,9 @@ def dms_schedule(
     return target, cr
 
 
-# =============================================================================
-# Trainer state (replaces module-level globals)
-# =============================================================================
 
 
 class DMSTrainerState:
-    """Encapsulates training state shared between the trainer and the combined model.
-
-    Usage:
-        state = DMSTrainerState()
-        combined_model = CombinedModel(..., trainer_state=state)
-        trainer = ModifiedTrainer(trainer_state=state, ...)
-        state.set_trainer(trainer)
-    """
 
     def __init__(self):
         """Initialize with no trainer (set later after trainer construction)."""
@@ -279,17 +245,13 @@ class DMSTrainerState:
 
     @property
     def process_index(self) -> int:
-        """Get the process index in distributed training."""
-        assert self.trainer is not None, "Trainer not set. Call set_trainer() first."
-        return self.trainer.args.process_index
+        pass
 
     def reset_grad_acc_step(self):
-        """Update the gradient accumulation step."""
-        self.grad_acc_step = 0
+        pass
 
     def increment_grad_acc_step(self):
-        """Increment the gradient accumulation step."""
-        self.grad_acc_step += 1
+        pass
 
     def update_logs(self, logs: dict[str, float]):
         """Update logs and track gradient accumulation step."""
@@ -297,23 +259,19 @@ class DMSTrainerState:
 
 
 class DMSGradAccCallback(TrainerCallback):
-    """Callback to track gradient accumulation steps for DMS noise seeding."""
 
     def __init__(self, trainer_state: DMSTrainerState):
         """Initialize with a reference to the shared trainer state."""
         self.trainer_state = trainer_state
 
     def on_step_begin(self, *args, **kwargs):
-        """Reset the gradient accumulation step on new step."""
-        self.trainer_state.reset_grad_acc_step()
+        pass
 
     def on_substep_end(self, *args, **kwargs):
-        """Increment the gradient accumulation step on substep end."""
-        self.trainer_state.increment_grad_acc_step()
+        pass
 
 
 class ModifiedTrainer(Trainer):
-    """Modified Trainer class that gathers DMS logs across distributed processes."""
 
     def __init__(self, trainer_state: DMSTrainerState, **kwargs):
         """Initialize with a reference to the shared trainer state."""
@@ -339,9 +297,6 @@ class ModifiedTrainer(Trainer):
         super().log(logs=logs, start_time=start_time)
 
 
-# =============================================================================
-# Distillation loss computation
-# =============================================================================
 
 
 @torch.compile()
@@ -351,42 +306,7 @@ def distillation_loss(
     loss_mask: torch.Tensor,  # boolean of shape batch, seq
     vocab_chunk: int,
 ):
-    """Compute KL divergence distillation loss between student and teacher logits (forward KL)."""
-    assert student_raw_logits.ndim == 3, (
-        f"student_raw_logits.ndim: {student_raw_logits.ndim} != 3 (batch, seq, vocab)"
-    )
-    assert teacher_raw_logits.shape == student_raw_logits.shape, (
-        f"teacher_raw_logits.shape: {teacher_raw_logits.shape} != student_raw_logits.shape: {student_raw_logits.shape}"
-    )
-    assert loss_mask.shape == student_raw_logits.shape[:2], (
-        f"loss_mask.shape: {loss_mask.shape} != student_raw_logits.shape[:2]: {student_raw_logits.shape[:2]}"
-    )
-    assert loss_mask.dtype == torch.bool, f"loss_mask.dtype: {loss_mask.dtype} != torch.bool"
-
-    # log Denominator of size batch, seq
-    s_lse = torch.logsumexp(student_raw_logits.float(), dim=-1)  # batch, seq
-    t_lse = torch.logsumexp(teacher_raw_logits.float(), dim=-1)
-
-    # per-token KL
-    token_kl = torch.zeros_like(s_lse, dtype=torch.float32)
-
-    vocab_size = student_raw_logits.shape[-1]
-    for start in range(0, vocab_size, vocab_chunk):
-        end = min(start + vocab_chunk, vocab_size)
-
-        # batch, seq, vchunk
-        s_chunk = student_raw_logits[..., start:end]
-        t_chunk = teacher_raw_logits[..., start:end]
-
-        s_logp = s_chunk.float() - s_lse[:, :, None]
-        t_logp = t_chunk.float() - t_lse[:, :, None]
-
-        # Forward KL: KLD(Student, Teacher)
-        token_kl = token_kl + (s_logp.exp() * (s_logp - t_logp)).sum(dim=-1)
-
-    denom = loss_mask.sum().clamp_min(1)
-    token_kl = token_kl.masked_fill(~loss_mask, 0.0)
-    return token_kl.sum() / denom
+    pass
 
 
 @torch.compile()
@@ -416,10 +336,7 @@ def calc_lm_loss(
     assert source_raw_logits.shape == s_lse.shape
     source_logp = source_raw_logits - s_lse
 
-    # first do not predict from masked
-    # second do not predict masked
     neg_loss_mask = torch.logical_or(~attention_mask[:, :-1], ~attention_mask[:, 1:])
-    # do not predict from eos
     neg_loss_mask = torch.logical_or(neg_loss_mask, ~eos_mask[:, :-1])
     source_logp = source_logp.masked_fill(neg_loss_mask, 0.0)
 
@@ -428,9 +345,6 @@ def calc_lm_loss(
     return lm_loss
 
 
-# =============================================================================
-# Distillation forward pass
-# =============================================================================
 
 
 def distillation_forward(
@@ -470,10 +384,7 @@ def distillation_forward(
     Returns:
         dict with loss (distillation + dms) and other metrics
     """
-    # here hf style mask
-    # true -> not masked
     eos_mask = input_ids != tokenizer.eos_token_id
-    # no prediction from attn masked and no prediction from eos
     assert attention_mask.dtype == torch.bool, (
         f"attention_mask.dtype: {attention_mask.dtype} != torch.bool"
     )
@@ -573,13 +484,9 @@ def distillation_forward(
     return result
 
 
-# =============================================================================
-# Combined student-teacher model
-# =============================================================================
 
 
 class CombinedModel(torch.nn.Module):
-    """Combined student-teacher model wrapper for distillation training."""
 
     def __init__(
         self,
@@ -664,14 +571,7 @@ class CombinedModel(torch.nn.Module):
         return result
 
     def get_parameters_to_optimize(self):
-        """Get the trainable parameters from the student model."""
-        params_to_optimize = [
-            param for param in self.student_model.parameters() if param.requires_grad
-        ]
-        return tuple(params_to_optimize)
+        pass
 
     def gradient_checkpointing_enable(self, gradient_checkpointing_kwargs=None):
-        """Enable gradient checkpointing on the student model."""
-        self.student_model.gradient_checkpointing_enable(
-            gradient_checkpointing_kwargs=gradient_checkpointing_kwargs
-        )
+        pass
